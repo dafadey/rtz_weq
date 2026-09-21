@@ -1,0 +1,32 @@
+SRCPATH := src
+
+arch := CC30
+mrch := sm_35
+vmrch := compute_35
+CUDA := /usr/local/cuda-11.5
+CUTIL:= /home/dan/cuda3cutil
+INC := -I$(CUTIL)/common/inc -I$(CUDA)/include -I$(CUDA)/samples/common/inc
+LIB := $(CUDA)/lib64
+CUTIL_LIBS := $(CUTIL)/lib/libcutil.a
+fm := 
+
+harm : thz_kernels.obj harm.obj queue.obj postprocess.obj simpledraw2D.obj
+	g++ -fPIE -L$(LIB) $^ $(CUTIL_LIBS) -fopenmp -lGL -lGLU -lglut -lpthread -lcudart -lcufft -lmgl -Wl,-rpath=$(LIB) -o $@
+
+thz_kernels.obj : $(SRCPATH)/thz_kernels.cu $(SRCPATH)/dfs.h $(SRCPATH)/nl_kernel.cu $(SRCPATH)/sweep_kernel.cu
+	$(CUDA)/bin/nvcc -g -Wno-deprecated-gpu-targets -w $(INC) -Xcompiler -fPIC -O3 -c --gpu-architecture=$(vmrch) --gpu-code=$(mrch) $(fm) -lineinfo $< -o $@
+	
+harm.obj : $(SRCPATH)/harm.cpp $(SRCPATH)/dfs.h $(SRCPATH)/fft_real_3.cpp $(SRCPATH)/thz_funcs.cpp $(SRCPATH)/queue.h $(SRCPATH)/postprocess.h $(SRCPATH)/simpledraw2D.h
+	g++ $(INC) -g -Wno-deprecated-declarations $< -c -O3 -o $@
+
+queue.obj : $(SRCPATH)/queue.cpp $(SRCPATH)/queue.h
+	g++ $(INC) -g -Wno-deprecated-declarations -fopenmp $< -c -O3 -o $@
+
+postprocess.obj : $(SRCPATH)/postprocess.cpp $(SRCPATH)/postprocess.h $(SRCPATH)/dfs.h
+	g++ $(INC) -g -Wno-deprecated-declarations -fopenmp $< -c -O3 -o $@
+
+simpledraw2D.obj : $(SRCPATH)/simpledraw2D.cpp $(SRCPATH)/simpledraw2D.h
+	g++ $(INC) -g -Wno-deprecated-declarations $< -c -O3 -o $@
+	
+.PHONY: clean
+	rm -f *.obj

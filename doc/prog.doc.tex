@@ -1,0 +1,362 @@
+\documentclass{article}
+\title{Programmers documentatio} %\LaTeX is a macro for printing the Latex logo
+\author{Daniil A. Fadeev}
+\newcommand{\dd}{\partial}
+\newcommand{\ff}{\frac}
+\newcommand{\mathz}{\ooalign{$z$\cr\hfil\rule[.5ex]{.2em}{.06ex}\hfil\cr}}
+\newcommand{\vv}{\mathbf}
+\newcommand{\chiO}{\chi^{(1)}} 
+\newcommand{\chiT}{\chi^{(3)}}
+\newcommand{\mum}{\upmu\mathrm{m}}
+\newcommand{\ci}{\mathbf{i}}
+\newcommand{\op}[1]{\hat{\mathrm{#1}}}
+\usepackage{amsmath,esint}
+\usepackage[inline]{asymptote}
+\usepackage{mathtools} %dcases
+\usepackage{upgreek}
+\usepackage{hyperref}
+\usepackage{graphics}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage[margin=0.5in]{geometry}
+
+\begin{document}
+\noindent
+This is a documentaion for GP-GPU implementaion.
+
+\begin{verbatim}1. find_Nl_fractions_fast_Kernel\end{verbatim}
+\noindent
+This method calculates plasma term $n E$ from given $E$ by doing it inplace an additionally it calculates Kerr term $K E^3$, if given $\verb+FL_DBL* plasma+$ it also stores $n$ into it (this functionality is used only for numerical special steps intened to collect data for visualisation/control/store.
+
+
+\noindent
+Function header:
+\begin{verbatim}
+find_Nl_fractions_fast_Kernel(FL_DBL* spc, FL_DBL* kerr_term,
+                              int Nt, int Nx, FL_DBL dt,
+                              FL_DBL Kerr, FL_DBL* params_pack,
+                              FL_DBL* plasma)
+\end{verbatim}
+\verb+scp+ -- is $E$ which is changed to $nE$ by this function; \verb+Nt+ is POT size of $E$ vector (\textbf{NOTE}: real \verb+cuFFT+ requires +2 cells in vector: e.g. 514 items instead of 512 in initial vector, in real space nonlinear fucntion is applied to the forst 512 items); \verb+params_pack+ -- is a vector of fractions parameters; \verb+Nx+ -- how many strides to process, one GPU block process one stride.
+
+
+\noindent
+Parameters pack control constants:
+\begin{verbatim}
+#define fractions_count 2 // two fractions e.g. O2 and N2 in air
+#define fractions_stride 3 // n0, exponent, factor
+\end{verbatim}
+
+
+\noindent
+Execution geometry:
+\begin{verbatim}
+dim3 Nl_fast_grid(Nx, 1, 1);
+dim3 Nl_fast_threads(Nl_fractions_nth, 1, 1);
+find_Nl_fractions_fast_Kernel<<<Nl_fast_grid, Nl_fast_threads>>>(...)
+\end{verbatim}
+
+
+\noindent
+Tuning
+\begin{verbatim}
+#define Nl_fractions_nth 32 //typically a warp size
+const int PBS=256; // block size under processing
+//PLEASE NOTE THE ASSUMPTION PBS <= Nl_fractions_nth * SMxS
+const int SMxS_exponent = 4; // log2 of smem bank size
+\end{verbatim}
+
+\begin{figure}[h]
+  \centering
+\begin{asy}
+    import graph;
+    real nts = 7cm;
+    real nxs = 3cm;
+    real h=0.6cm;
+    real d=0.7mm;
+    real rows = nts-d*2;
+    real rowh = h - 2*d;
+    real pbsx = nts/2-4*d;
+    real pbsh = rowh-2*d;
+    real SMxs = pbsx/8-d;
+    real SMxh = pbsh-2*d;
+    
+    
+    defaultpen(fontsize(7pt));
+
+    draw(scale(nts, nxs)*unitsquare);
+    label("GDDR",(nts/2,nxs+2*h),N);
+    label("Nx",(0, nxs/2),W);
+    label("Nt",(nts/2, 0),S);
+    for(int i=0;i<3;++i) {
+      draw(shift(d, nxs-(i+1)*h+d)*scale(rows,rowh)*unitsquare, i>0?gray:black);
+      label("row "+string(i)+" ",(nts, nxs-(i+1)*h+h/2),W);
+    }
+    for(real x=0pt; x<13pt; x+=5pt)
+      dot((nts/2, nxs-3*h-7pt-x));
+    
+    void memconnect(pair s, pair e, real marg, pen p = defaultpen) {
+      real mid = (s.y+e.y)*.5;
+      draw(s--(s+(marg,0))--(s.x+marg, mid)--(e.x-marg,mid)--(e-(marg,0))--e, p);
+    }  
+    //memory connectivity
+
+    memconnect((nts,nxs-h/2),(0,nxs-h*1.5),h/3,dotted);
+    
+    draw(shift(2*d, nxs-h+2*d)*scale(pbsx,pbsh)*unitsquare);
+    label("PBS",(2*d+pbsx,nxs-h+2*d+pbsh/2), W);
+    for(int i=0;i<4;++i)
+      draw(shift(3*d + (SMxs+d)*i, nxs-h+3*d)*scale(SMxs,SMxh)*unitsquare);
+    draw((3d+SMxs/2,nxs-h+3*d+SMxh/2)--(3d+(SMxs+d)/2,nxs+5pt)--(3d+(SMxs+d)/2-13pt,nxs+5pt),dotted);
+    label("SMx",(3d+(SMxs+d)/2-13pt,nxs+5pt),W);
+    
+    real sdatabasex=nts+1cm;
+    real sdatas=6cm;
+    real saccs=.5cm;
+    real spars=.7cm;
+    real SM_SMxas=(sdatas/8-d);
+    real SM_SMxs=SM_SMxas/9*8;
+    real SM_SMxh = h-2*d; 
+    
+    label("SMEM",(sdatabasex+sdatas/2,nxs+2*h),N);
+    draw(shift(sdatabasex,nxs-h)*scale(sdatas, h)*unitsquare);
+    label("sdata ",(sdatabasex+sdatas,nxs-h+h/2),W);
+
+    draw(shift(sdatabasex,nxs-3*h)*scale(sdatas, h)*unitsquare);
+    label("sdens ",(sdatabasex+sdatas,nxs-3*h+h/2),W);
+    
+    draw(shift(sdatabasex,nxs-5*h)*scale(sdatas, h)*unitsquare);
+    label("sfrac ",(sdatabasex+sdatas,nxs-5*h+h/2),W);
+
+    draw(shift(sdatabasex+sdatas,nxs-5*h)*scale(saccs, h)*unitsquare);
+    label("acc",(sdatabasex+sdatas+saccs,nxs-5*h+h/2),W);
+
+    draw(shift(sdatabasex+sdatas+saccs,nxs-5*h)*scale(spars, h)*unitsquare);
+    label("par",(sdatabasex+sdatas+saccs+spars,nxs-5*h+h/2),W);
+
+    memconnect((sdatabasex+sdatas,nxs-h+h/2),(sdatabasex,nxs-3*h+h/2),h/3,dotted);
+    memconnect((sdatabasex+sdatas,nxs-3*h+h/2),(sdatabasex,nxs-5*h+h/2),h/3,dotted);
+
+    for(int i=0;i<3;++i) {
+      draw(shift(sdatabasex+d+i*(SM_SMxas+d),nxs-h+d)*scale(SM_SMxs, SM_SMxh)*unitsquare);
+      filldraw(shift(sdatabasex+d+i*(SM_SMxas+d) + SM_SMxs,nxs-h+d)*scale(SM_SMxas-SM_SMxs, SM_SMxh)*unitsquare, red);
+    }
+    void draw_connection(pair s, pair e, real h, pen p = defaultpen) {
+      real x0 = s.x+h-s.y;
+      real x1 = e.x-(h-e.y);
+      draw(s--(x0,h)--(x1,h)--e, p);
+    }
+    
+    //load from RAM to SMEM
+    for(int i=0;i<2;++i) {
+      for(int j=0;j<8;++j)
+        draw_connection((3*d + (SMxs+d)*i, nxs-h+3*d)+(SMxs*(j/8+1/16),SMxh),(sdatabasex+d+i*(SM_SMxas+d),nxs-h+d)+(SM_SMxs*(j/8+1/16), SM_SMxh),nxs+3mm+j*.4mm + i*4mm,gray);
+    }
+
+    pair midR(pair p0, pair p1) {
+      real r = max(abs(p1.x-p0.x), abs(p1.y-p0.y));
+      pair v = p1-p0;
+      pair vp = (-v.y,v.x);
+      return (p1+p0)*.5+vp*.5-vp*r/length(vp);
+    }
+
+    void rounded_box(pair pos, pair dim, real r, pen p = defaultpen) {
+
+      pair a0=pos+(0,r);
+      pair a1=pos+(r,0);
+      pair b0=pos+(dim.x,0)+(-r,0);
+      pair b1=pos+(dim.x,0)+(0,r);
+      pair c0=pos+dim+(0,-r);
+      pair c1=pos+dim+(-r,0);
+      pair d0=pos+(0,dim.y)+(r,0);
+      pair d1=pos+(0,dim.y)+(0,-r);
+      draw(a0..midR(a0,a1)..a1--b0..midR(b0,b1)..b1--c0..midR(c0,c1)..c1--d0..midR(d0,d1)..d1--cycle,p);
+    }
+    
+    rounded_box((nts,nxs+1mm),(3mm,4mm+4mm+8*.4mm),1.5mm,dotted);
+    label("blockDim.x",(nts,nxs+1mm)+(3mm/2,4mm+4mm+8*.4mm),N);
+
+    //place for exponents and integration
+    for(int i=0;i<5;++i) {
+      draw(shift(sdatabasex+d+i*(SM_SMxas+d),nxs-5*h+d)*scale(SM_SMxs, SM_SMxh)*unitsquare);
+      filldraw(shift(sdatabasex+d+i*(SM_SMxas+d) + SM_SMxs,nxs-5*h+d)*scale(SM_SMxas-SM_SMxs, SM_SMxh)*unitsquare, red);
+    }
+    //calculate exponents
+    void smooth_connection(pair s, pair e, real bend, pen p=defaultpen) {
+      pair v = e - s;
+      pair vp = (-v.y, v.x);
+      pair mid = (s+e)*.5 + vp/length(vp)*bend;
+      draw(s..mid..e, p);
+    }
+    
+    for(int i=0;i<2;++i) {
+      for(int j=0;j<8;++j)
+        smooth_connection((sdatabasex+d+i*(SM_SMxas+d),nxs-h-SM_SMxh+d)+(SM_SMxs*(j/8+1/16), SM_SMxh),
+                          (sdatabasex+d+i*(SM_SMxas+d),nxs-5*h+d)+(SM_SMxs*(j/8+1/16), SM_SMxh),-3mm,gray);
+    }
+
+    //SMx
+    pair SMxinset=(sdatabasex+sdatas-7mm,nxs+7mm);
+    real SMxinsets=pbsx;
+    for(int i=0;i<17;++i)
+      filldraw(shift(SMxinset+(pbsx/17*i,0))*scale(SMxinsets/17,h)*unitsquare, i!=16 ? white: red);
+
+    pair curly_span(pair s, pair e, real r, pen p=defaultpen) {
+      pair v = e-s;
+      pair vp = (v.y,-v.x);
+      pair a0=s+unit(v)*r+unit(vp)*r;
+      pair a1=(s+e)*.5-unit(v)*r+unit(vp)*r;
+      pair c=(s+e)*.5+2*r*unit(vp);
+      pair b1=(s+e)*.5+unit(v)*r+unit(vp)*r;
+      pair b0=e-unit(v)*r+unit(vp)*r;
+      draw(s..midR(s,a0)..a0--a1..midR(c,a1)..c--c..midR(b1,c)..b1--b0..midR(b0,e)..e, p);
+      return c;
+    }
+    label("SMxS", curly_span(SMxinset, SMxinset+(SMxinsets/17*16,0), 1.7mm), S);
+    label("SMxSa", curly_span(SMxinset+(SMxinsets,h), SMxinset+(0,h), 1.7mm), N);
+    
+    void wavy_line(pair a, pair _b, real lambda, real amp, pen p = defaultpen, bool arrow) {
+      pair v = unit(_b-a);
+      pair vp = unit((-v.y, v.x));
+      real as = length(_b-a)*.2;
+      pair b = arrow ? _b-v*as : _b;
+      real T = length(b-a);
+      guide g;
+      pair e;
+      for(real t=0; t<T; t+=lambda*.25) {
+        e = (a + v*t + amp*vp*sin(t/lambda*2*pi));
+        g = g..e;
+      }
+      draw(g, p);
+      if(arrow) {
+        fill((e+v*as)--(e+vp*as*.4)--(e-vp*as*.4)--cycle, p);
+      }
+    }
+    
+    //place for exponents and integration
+    for(int i=0;i<5;++i) {
+      pair s = (sdatabasex+d+i*(SM_SMxas+d),nxs-5*h+d);
+      pair e = s + (SM_SMxs, SM_SMxh);
+      wavy_line(s+(e-s)*.1, e-(e-s)*.1, 1.6mm, .22mm, gray, true);
+      
+    }
+    
+    int SMxS_count = 8;
+    int SMxSa_count = SMxS_count+1;
+    int SMyS_count = 16;
+    int blockDim = 18;
+    pair PR_offset=(-.7cm, -1.3cm);
+
+    guide hline;
+    for(int i=0;i<133;++i)
+      hline = hline .. (-1.1cm + 19.4cm*(i+unitrand()*.3)/133, -.5cm + .1cm*unitrand());
+    draw(hline);
+      
+    real PR_cell=0.7mm;
+    
+    real base_spaceing = 1mm;
+    pen thinline = linewidth(.3pt);
+
+    for(int level=0; 2 ^ level <= SMxS_count; ++level) {
+      
+      pair getCellBaseHandle(int id) {
+        real spaceing = .5*base_spaceing * (2^level) + base_spaceing * (2^level) * floor(id / (2^(level+1)));
+        return PR_offset+level*(0,-1cm)+((id * SMxSa_count) * PR_cell, 0) + (spaceing,0);
+      }
+      
+      pair getCellHandle(int id) {
+        return getCellBaseHandle(id) + (SMxS_count * PR_cell + .5*PR_cell, .5 *h);
+      }
+      
+      write("---------------------------", level);
+      for(int threadId=0;threadId < blockDim; ++threadId) {
+        if(threadId < floor(SMyS_count/2)) {
+          int id = floor(threadId / 2^level) * (2^(level + 1));
+          int subid = 2^level;
+          int maxoff = 2^level - 1;
+          int off = AND(threadId, maxoff);
+          //write("==========>", off);
+          //write("----------->",(id+subid)*SMxSa_count);
+          pair e = getCellHandle(id+subid+off);
+          write(string(threadId)+"**********>"+string(id+maxoff));
+          pair s = getCellHandle(id+maxoff);
+          draw_connection(s, e, s.y+1.3mm+off*.5mm, gray);
+          for(int i=0;i<SMxS_count;++i) {
+            draw(shift(getCellBaseHandle(id+off)+i*(PR_cell, 0))*scale(PR_cell, .5*h)*unitsquare, thinline);
+            draw(shift(getCellBaseHandle(id+off+subid)+i*(PR_cell, 0))*scale(PR_cell, .5*h)*unitsquare, thinline);
+          }
+          filldraw(shift(getCellBaseHandle(id+off)+SMxS_count*(PR_cell, 0))*scale(PR_cell, .5*h)*unitsquare, red, thinline);
+          filldraw(shift(getCellBaseHandle(id+off+subid)+SMxS_count*(PR_cell, 0))*scale(PR_cell, .5*h)*unitsquare, red, thinline);
+
+        }
+      }
+    }
+    
+    real graph_cell = .5mm;
+    pair PR_graph_base = PR_offset + (SMxSa_count * SMyS_count * PR_cell + base_spaceing * floor(SMyS_count/2),0) + (.7cm, .5*h);
+    
+    real graph_y_scale = .3 * h;
+    real graph_y_offset = -.25*h;
+    
+    real[] sdata_arr = new real[SMxS_count * SMyS_count];
+    for(int i=0; i<sdata_arr.length;++i)
+      sdata_arr[i] = unitrand() * exp(-i/sdata_arr.length);
+    for(int i=0;i<SMyS_count;++i) {
+      for(int j=0;j<SMxS_count;++j) {
+        fill(shift(PR_graph_base+((i*SMxSa_count+j)*graph_cell, graph_y_offset))*scale(graph_cell, graph_y_scale * sdata_arr[i*SMxS_count+j])*unitsquare);
+        draw(shift(PR_graph_base+((i*SMxSa_count+j)*graph_cell, graph_y_offset))*scale(graph_cell, -graph_cell*3)*unitsquare, thinline);
+      }
+      filldraw(shift(PR_graph_base+((i*SMxSa_count+SMxS_count)*graph_cell, graph_y_offset))*scale(graph_cell, -graph_cell*3)*unitsquare, red, thinline);
+    }
+
+    graph_y_scale = .1*h;
+    graph_y_offset -= 5 * h;
+
+    real[] sdata_int1_arr = new real[SMxS_count * SMyS_count];
+    for(int i=0;i<SMyS_count;++i) {
+      sdata_int1_arr[i*SMxS_count] = sdata_arr[i*SMxS_count];
+      for(int j=1;j<SMxS_count;++j) {
+        sdata_int1_arr[i*SMxS_count+j] = sdata_int1_arr[i*SMxS_count+j-1] + sdata_arr[i*SMxS_count+j];
+      }
+    }
+
+    guide graph_guide;
+    real graph_sum = .0;
+    for(int i=0;i<SMyS_count;++i) {
+      for(int j=0;j<SMxS_count;++j) {
+        fill(shift(PR_graph_base+((i*SMxSa_count+j)*graph_cell, graph_y_offset))*scale(graph_cell, graph_y_scale * sdata_int1_arr[i*SMxS_count+j])*unitsquare);
+        draw(shift(PR_graph_base+((i*SMxSa_count+j)*graph_cell, graph_y_offset))*scale(graph_cell, -graph_cell*3)*unitsquare, thinline);
+      }
+      fill(shift(PR_graph_base+((i*SMxSa_count+SMxS_count)*graph_cell, graph_y_offset))*scale(graph_cell, graph_y_scale * sdata_int1_arr[i*SMxS_count+SMxS_count-1])*unitsquare, red);
+      filldraw(shift(PR_graph_base+((i*SMxSa_count+SMxS_count)*graph_cell, graph_y_offset))*scale(graph_cell, -graph_cell*3)*unitsquare, red, thinline);
+      graph_guide = graph_guide -- (PR_graph_base + (i*SMxSa_count*graph_cell, graph_y_offset + graph_y_scale * graph_sum));
+      graph_guide = graph_guide -- (PR_graph_base + ((i+1)*SMxSa_count*graph_cell, graph_y_offset + graph_y_scale * graph_sum));
+
+      if(i!=0) {
+        for(int j=0;j<SMxS_count;++j)
+          fill(shift(PR_graph_base+((i*SMxSa_count+j)*graph_cell, graph_y_offset+ graph_y_scale * graph_sum))*scale(graph_cell, graph_y_scale * sdata_int1_arr[i*SMxS_count+j])*unitsquare, gray);
+      }
+      
+      graph_sum += sdata_int1_arr[i*SMxS_count+SMxS_count-1];
+    }
+    draw(graph_guide, red + thinline);
+    
+\end{asy}
+\end{figure}
+
+\verb+sdata+ contains \verb+SMyS+ blocks which holds data from each \verb+PBS+ block in device RAM. Each block of GPU Kernel proesses one row of \verb+Nt+ size by splitting it into number of \verb+PBS+ blocks. \verb+PBS+ blocks are processed sequentially in a \verb+for+ loop.
+Below is the algorithm for one PBS block (i.e. outer \verb+for+ loop boldy).
+
+\noindent
+1. First all \verb+blockDim.x+ threads read data from device RAM to shared(CUDA)/local(openCL) memory (SMEM) in a coalesced fashion. Each \verb+SMxS+ floats are read into blocks of \verb_SMxSa=SMxS+1_ size. Later on integration stage it helps to avoid bank conflicts which would be massive 16 way conflicts without a small (1float) gap between \verb+SMxS+ blocks. The gap is depicted with small red cell in the end of each \verb+SMxS+ block in SMEM. Warps loads data in a loop until \verb+sdata+ is not filled.
+\newline\ldots\verb+_syncthreads+
+\newline
+Now for each fraction we do the following:
+\newline
+2.1 All threads stores inization probability using fiele in \verb+sdata+ to \verb+sfrac+. This is done independently for each field value thus allowing for per thread vectorization. This process is shown with curved gray lines for the first \verb+blockDim.x+ threads connecting sdata blocks and sfrac.
+\newline\ldots\verb+_syncthreads+
+\newline
+2.2 Here a partial integration is done. Each thread integrates data in \verb+SMxS+ block, which means that not all threas might get a job -- some of them are idling. Each thread does \verb+SMxS+ $\times$ (1 read, 1 write, 1 plus), this process is shown with wavy gray lines.
+\newline\ldots\verb+_syncthreads+
+\newline
+2.3 Each 
+\end{document}
