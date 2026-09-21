@@ -1,0 +1,12 @@
+#!/bin/bash
+simpledrawPath=/home/dan/simpledraw2D/
+g++ -O3 -g -fopenmp r_fft.cpp test.cpp timer.cpp -I${simpledrawPath} ${simpledrawPath}/libsimpledraw.so -Wl,-rpath=${simpledrawPath} -lGL -lglfw -o test
+
+g++ -O3 -g -c timer.cpp -o timer.o
+g++ -O3 -g -c -fopenmp focus.cpp -o focus.o
+g++ -O3 -g -c r_fft.cpp -o r_fft.o
+ar rcs libfocus.a r_fft.o focus.o timer.o
+rm -f focus.o timer.o
+
+g++ -O3 -g -fopenmp main.cpp libfocus.a -I${simpledrawPath} ${simpledrawPath}/libsimpledraw.so -Wl,-rpath=${simpledrawPath} -lGL -lglfw -o focus
+
