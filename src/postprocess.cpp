@@ -99,6 +99,7 @@ postprocess::postprocess(int _Nt, int _Nx, double _DT, double _DX) : Nt(_Nt), Nx
 postprocess::~postprocess() {
   #define SAFE_DEL(X) if(X) delete[] X;
   SAFE_DEL(field)
+  SAFE_DEL(plasma)
   SAFE_DEL(spec_on_aperture)
   SAFE_DEL(spec)
   SAFE_DEL(filtered_w)

@@ -180,7 +180,7 @@ void cuda_load(FL_DBL* spec, int Nt, int Nx, FL_DBL dt, FL_DBL dx, FL_DBL dz, FL
 
 		FL_DBL omega = double(i) * 2. * Pi / T;
 		FL_DBL lambda_vac = i==0 ? 1.0 : 0.78 / omega; // um
-		FL_DBL omega_1 = i==0 ? 1.0 : 1./omega*(.5 - .5 * tanh(-(2. * Pi / 250.*double(i)-.5)/.1)); // be carefull with i=0. FAST SWEEP will not work with omega=1 <=> A=I YES! FAST SWEEP can't invert identity matrix.
+		FL_DBL omega_1 = i==0 ? 1.0 : 1./omega*(.5 - .5 * tanh(-(2. * Pi / T*double(i)-.5)/.1)); // be carefull with i=0. FAST SWEEP will not work with omega=1 <=> A=I YES! FAST SWEEP can't invert identity matrix.
 
 		Aw[i*2+Nt] = 0.0; // Laplassian
 		Aw[i*2+1+Nt] = omega_1; // Laplassian

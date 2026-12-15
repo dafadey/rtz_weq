@@ -14,7 +14,7 @@ add_Nl_Kernel(FL_DBL* spc, FL_DBL* spc_Nl, FL_DBL* spc_NlKerr, int Nt, int Nx, F
 			#define simple_ADD //simple is faster
 
 			#ifdef simple_ADD
-	//		FL_DBL omega_1=(((tidx==0)||(tidx==Nt-1))?0.0F:T/2.0F/Pi/FL_DBL(tidx))*dz*(0.5F-0.5F*tanh(-(2.0F*Pi/250.0F*FL_DBL(tidx)-0.5F)/0.1F))*0.5F;
+	//		FL_DBL omega_1=(((tidx==0)||(tidx==Nt-1))?0.0F:T/2.0F/Pi/FL_DBL(tidx))*dz*(0.5F-0.5F*tanh(-(2.0F*Pi/T*FL_DBL(tidx)-0.5F)/0.1F))*0.5F;
 	// do not forget to delete this fuckin 0.5! it is here because in CPU code there is extra dz. and it is wrong and result depends on dz
 	// here nothing should depend on dz and 0.5 does not make any sense here. just for CPU=GPU test.
 
@@ -52,14 +52,14 @@ add_Nl_R2_Kernel(FL_DBL* spc, FL_DBL* spc_Nl, FL_DBL* spc_Nl2, FL_DBL* spc_NlKer
  	const unsigned int tidy0 = addNl_BSY*blockIdx.y;
 	if(tidx<Nt)
 	{
-		const FL_DBL omega_1 = tidx == 0 ? 1.0 : T/2.0F/Pi/FL_DBL(tidx)*dz*0.5F*(0.5F-0.5F*tanh(-(2.0F*Pi/250.0F*FL_DBL(tidx)-0.5F)/0.1F));
-		const FL_DBL omega = 3. * tanh(2.0F*Pi*FL_DBL(tidx)/T/3.)*dz;
+		const FL_DBL omega_1 = tidx == 0 ? 1.0 : T/2.0F/Pi/FL_DBL(tidx)*dz*0.5F*(0.5F-0.5F*tanh(-(2.0F*Pi/T*FL_DBL(tidx)-0.5F)/0.1F));
+		const FL_DBL omega = 0.5F * 3. * tanh(2.0F*Pi*FL_DBL(tidx)/T/3.)*dz;
 		const FL_DBL factor = exp(.1 * (1. + tanh((2.0F*Pi*FL_DBL(tidx)/T - 5.)/.3))*dz);
 
 		for(int j=0; j<addNl_BSY;j++)
 		{
 			const unsigned int tidy = j + tidy0;
-			//FL_DBL omega_1=(((tidx==0)||(tidx==Nt-1))?0.0:T/2.0F/Pi/FL_DBL(tidx))*dz*0.5F*(0.5F-0.5F*tanh(-(2.0F*Pi/250.0F*FL_DBL(tidx)-0.5F)/0.1F));
+			//FL_DBL omega_1=(((tidx==0)||(tidx==Nt-1))?0.0:T/2.0F/Pi/FL_DBL(tidx))*dz*0.5F*(0.5F-0.5F*tanh(-(2.0F*Pi/T*FL_DBL(tidx)-0.5F)/0.1F));
       FL_DBL spc_c = spc[tidx*2+tidy*Nt*2];
 			spc_c += (spc_Nl2[tidx*2+1+tidy*Nt*2] - spc_Nl[tidx*2+1+tidy*Nt*2])*omega_1 + 
 																((spc_Nl2Kerr && spc_NlKerr) ? (spc_Nl2Kerr[tidx*2+1+tidy*Nt*2] - spc_NlKerr[tidx*2+1+tidy*Nt*2])*omega : .0F);
